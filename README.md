@@ -1,5 +1,9 @@
 # MRI Brain Tumor Classification and Detection
 
+## Overview
+
+Two pipelines (glioma / meningioma / no-tumor / pituitary classification, and object detection) with data cleanup, train/val/test splitting, YOLO dataset preparation, and training scripts.
+
 Deep-learning project for four-class brain MRI analysis:
 
 - Glioma
