@@ -5,3 +5,4 @@ pillow>=10.0
 numpy>=1.26
 matplotlib>=3.8
 opencv-python-headless
+huggingface_hub>=0.34

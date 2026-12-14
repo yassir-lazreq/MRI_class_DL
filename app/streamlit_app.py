@@ -1,9 +1,16 @@
 """
 Brain MRI — Classification + Detection Demo.
 Loads models once at startup, serves predictions for uploaded images.
+
+The trained weights (~44 MB) and the evaluation reports are not committed to git.
+Locally the app reads `models/` and `reports/` when they exist; on Streamlit
+Community Cloud it downloads them from the published Hugging Face repo and caches
+them for the life of the container.
 """
 import json
+import os
 from pathlib import Path
+
 import numpy as np
 import streamlit as st
 from PIL import Image
@@ -17,25 +24,41 @@ REPORTS  = ROOT / "reports"
 CLASSES  = ["Glioma", "Meningioma", "No Tumor", "Pituitary"]
 IMG_SIZE = (224, 224)
 
+# Published with: huggingface-cli upload yassir-dev/mri-brain-tumor
+MODEL_REPO = os.environ.get("MODEL_REPO", "yassir-dev/mri-brain-tumor")
+
+
+def fetch_artifact(filename: str, folder: Path) -> Path:
+    """Local file first (development / training), then the published copy."""
+    local = folder / filename
+    if local.exists():
+        return local
+    from huggingface_hub import hf_hub_download
+
+    return Path(hf_hub_download(repo_id=MODEL_REPO, filename=filename))
+
+
 # ------------------------------------------------------------------ models
 @st.cache_resource
 def load_classifier():
-    return tf.keras.models.load_model(str(MODELS / "classifier_best.keras"))
+    return tf.keras.models.load_model(str(fetch_artifact("classifier_best.keras", MODELS)))
+
 
 @st.cache_resource
 def load_detector():
-    return YOLO(str(MODELS / "detector_best.pt"))
+    return YOLO(str(fetch_artifact("detector_best.pt", MODELS)))
 
 
 @st.cache_data
 def load_metrics():
     try:
         return {
-            "cls": json.loads((REPORTS / "eval_finetuned.json").read_text()),
-            "det": json.loads((REPORTS / "eval_yolo.json").read_text()),
+            "cls": json.loads(fetch_artifact("eval_finetuned.json", REPORTS).read_text()),
+            "det": json.loads(fetch_artifact("eval_yolo.json", REPORTS).read_text()),
         }
-    except FileNotFoundError:
+    except Exception:
         return None
+
 
 # ------------------------------------------------------------------ inference
 def predict_classification(model, img: Image.Image):
@@ -46,17 +69,21 @@ def predict_classification(model, img: Image.Image):
     probs = model.predict(arr, verbose=0)[0]
     return CLASSES[int(np.argmax(probs))], {CLASSES[i]: float(probs[i]) for i in range(4)}
 
+
 def predict_detection(model, img: Image.Image):
     """Run YOLO. Returns list of boxes: [{class, conf, xyxy}]."""
     results = model.predict(np.array(img.convert("RGB")), verbose=False, conf=0.25)[0]
+    names = getattr(model, "names", None) or {}
     out = []
     for box in results.boxes:
+        index = int(box.cls)
         out.append({
-            "class": CLASSES[int(box.cls)],
+            "class": names.get(index) or CLASSES[index],
             "conf":  float(box.conf),
             "xyxy":  box.xyxy[0].tolist(),
         })
     return out
+
 
 def draw_boxes(img: Image.Image, detections):
     """Draw boxes on the PIL image using matplotlib + return as PIL."""
@@ -68,10 +95,11 @@ def draw_boxes(img: Image.Image, detections):
               "No Tumor": "orange", "Pituitary": "cyan"}
     for d in detections:
         x1, y1, x2, y2 = d["xyxy"]
+        color = colors.get(d["class"], "yellow")
         ax.add_patch(patches.Rectangle((x1, y1), x2-x1, y2-y1,
-                                       linewidth=2, edgecolor=colors[d["class"]], fill=False))
+                                       linewidth=2, edgecolor=color, fill=False))
         ax.text(x1, y1-5, f"{d['class']} {d['conf']:.2f}",
-                color=colors[d["class"]], fontsize=10, backgroundcolor="black")
+                color=color, fontsize=10, backgroundcolor="black")
     ax.axis("off")
     from io import BytesIO
     buf = BytesIO()
@@ -80,16 +108,27 @@ def draw_boxes(img: Image.Image, detections):
     buf.seek(0)
     return Image.open(buf)
 
+
 # ------------------------------------------------------------------ UI
 st.set_page_config(page_title="Brain MRI — Tumor Detection", page_icon="🧠", layout="wide")
 
 st.title("🧠 Brain MRI — Tumor Classification & Detection")
 st.caption("EfficientNet-B0 (classification) + YOLOv8n (detection) — pedagogical demo, not a medical device.")
 
-with st.spinner("Loading models..."):
-    classifier = load_classifier()
-    detector   = load_detector()
-    metrics    = load_metrics()
+# st.cache_resource never caches an exception, so a failed load retries next rerun.
+with st.spinner("Loading models (~45 MB on the first run)..."):
+    try:
+        classifier = load_classifier()
+        detector   = load_detector()
+    except Exception as error:  # shown in the app instead of a redacted traceback
+        st.error("The model weights could not be loaded.")
+        st.caption(f"{type(error).__name__}: {error}")
+        st.info(
+            f"Expected `classifier_best.keras` and `detector_best.pt` in `{MODELS}` "
+            f"or in the Hugging Face repo `{MODEL_REPO}`."
+        )
+        st.stop()
+    metrics = load_metrics()
 
 # sidebar — metrics
 with st.sidebar:
@@ -103,7 +142,8 @@ with st.sidebar:
         st.metric("mAP@0.5", f"{metrics['det']['mAP50']:.3f}")
         st.metric("mAP@0.5:0.95", f"{metrics['det']['mAP50_95']:.3f}")
     else:
-        st.warning("Metrics not found in reports/")
+        st.warning("Metrics not available.")
+    st.caption(f"Weights: `{MODEL_REPO}`")
 
 # main
 uploaded = st.file_uploader("Upload an MRI image (.jpg / .png)", type=["jpg", "jpeg", "png"])

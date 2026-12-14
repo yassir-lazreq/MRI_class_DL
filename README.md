@@ -1,5 +1,7 @@
 # MRI Brain Tumor Classification and Detection
 
+**Live demo:** <https://mriclassdl-u3f26gbapzycbuwd4ayxpe.streamlit.app/>
+
 ## Overview
 
 Two pipelines (glioma / meningioma / no-tumor / pituitary classification, and object detection) with data cleanup, train/val/test splitting, YOLO dataset preparation, and training scripts.
@@ -130,3 +132,19 @@ Track project tasks, issues, and progress on the [MRI Jira board](https://yassir
 ## Repository notes
 
 Large datasets, archives, logs, model files, reports, and run outputs are excluded from Git by `.gitignore`. The pretrained YOLOv8 checkpoint is stored at `models/pretrained/yolov8n.pt`.
+
+Because `models/` and `reports/` are git-ignored, the deployed demo downloads them
+from the public Hugging Face repo
+[`yassir-dev/mri-brain-tumor`](https://huggingface.co/yassir-dev/mri-brain-tumor)
+(`classifier_best.keras`, `detector_best.pt`, `eval_finetuned.json`, `eval_yolo.json`)
+and caches them for the life of the container. A local `models/` or `reports/` folder
+still takes precedence, so training and inference work offline; set `MODEL_REPO` to
+point at a different repository.
+
+## Live demo deployment
+
+Streamlit Community Cloud runs `app/streamlit_app.py` with `requirements.txt` from the
+repository root. The app is public, needs no secrets, and rebuilds on every push to
+`main`. Weights are fetched from Hugging Face on first load (~45 MB), so the first
+visit after a rebuild takes a few extra seconds; an idle app also sleeps and wakes on
+the next visit.
