@@ -4,3 +4,4 @@ streamlit>=1.30
 pillow>=10.0
 numpy>=1.26
 matplotlib>=3.8
+opencv-python-headless
