@@ -1,0 +1,9 @@
+# System libraries for OpenCV's GUI build (ultralytics pulls `opencv-python`
+# alongside the headless wheel; cv2 needs these to load on Streamlit Cloud).
+libgl1
+libglib2.0-0
+libxcb1
+libice6
+libsm6
+libxext6
+libxrender1
